@@ -9,7 +9,7 @@ Stop wasting hours uploading the same video to Bilibili, Douyin, Xiaohongshu, an
 ![Electron](https://img.shields.io/badge/Electron-33-blue)
 ![React](https://img.shields.io/badge/React-19-61dafb)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![Platform](https://img.shields.io/badge/Platform-Windows-0078d4)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-0078d4)
 
 ## Why This Exists
 
@@ -62,6 +62,7 @@ Multi-Publisher solves this by automating the browser-based upload process using
 - **Node.js** >= 18
 - **pnpm** >= 8
 - **Google Chrome** installed on your system
+- On macOS, if Chrome is not in the default location, set `MULTI_PUBLISHER_CHROME_PATH` (or `CHROME_PATH`) to the Chrome executable
 
 ### Install & Run
 
@@ -72,12 +73,37 @@ pnpm install
 pnpm run dev
 ```
 
-### Build Installer (.exe)
+If Electron binary downloads are unstable on your network, retry with:
 
 ```bash
-pnpm run dist
+ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ pnpm install
+```
+
+### Build Installer
+
+#### Windows (.exe)
+
+```bash
+pnpm run dist:win
 # Output: release/多平台发布工具 Setup x.x.x.exe
 ```
+
+#### macOS (.zip)
+
+```bash
+pnpm run dist:mac
+# Output: release/*-mac.zip
+```
+
+For a specific CPU architecture:
+
+```bash
+pnpm run dist:mac:arm64
+pnpm run dist:mac:x64
+```
+
+Unsigned local builds may show a Gatekeeper warning on first launch. If that happens, right-click the app and choose `Open`.
+If you specifically need a DMG, run `pnpm run dist:mac:dmg` in a network environment that can fetch `dmg-builder`.
 
 ## Tech Stack
 
@@ -138,7 +164,7 @@ src/
 - [ ] Batch publishing from folder
 - [ ] Platform-specific content adaptation (different titles/tags per platform)
 - [ ] Publish templates
-- [ ] macOS & Linux support
+- [ ] Linux support
 
 ## FAQ
 
@@ -152,7 +178,7 @@ A: Most Chinese social media platforms (Bilibili, Douyin, Xiaohongshu, Kuaishou)
 A: Yes! Create a new adapter in `src/worker/platforms/` implementing the `PlatformAdapter` interface. See existing adapters for reference.
 
 **Q: Does it work on macOS/Linux?**
-A: Currently Windows only. macOS/Linux support is planned.
+A: Windows and macOS are supported. Linux support is still planned.
 
 ## Contributing
 

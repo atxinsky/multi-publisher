@@ -1,6 +1,93 @@
 import type { PlatformAdapter, PublishOptions, PublishResult, ProgressCallback } from './types'
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import { randomDelay, humanClick, withTimeout } from '../humanize'
+
+async function clickIfVisible(locator: Locator): Promise<boolean> {
+  if (!(await locator.isVisible({ timeout: 1500 }).catch(() => false))) {
+    return false
+  }
+
+  await locator.scrollIntoViewIfNeeded().catch(() => {})
+  await locator.click().catch(() => {})
+  return true
+}
+
+async function acceptBilibiliDeclarations(page: Page): Promise<void> {
+  const declarationLabels = [
+    'label:has-text("我已阅读")',
+    'label:has-text("我已知晓")',
+    'label:has-text("遵守")',
+    'label:has-text("承诺")',
+    'label:has-text("声明")',
+    'label:has-text("原创")',
+    'label:has-text("转载")',
+    '[class*="checkbox"]:has-text("我已阅读")',
+    '[class*="checkbox"]:has-text("声明")'
+  ]
+
+  for (const selector of declarationLabels) {
+    const locator = page.locator(selector).first()
+    if (await locator.isVisible({ timeout: 1000 }).catch(() => false)) {
+      await locator.click().catch(() => {})
+      await randomDelay(200, 400)
+    }
+  }
+}
+
+async function getClickablePublishButton(page: Page): Promise<Locator | null> {
+  const selectors = [
+    'button:has-text("立即投稿")',
+    'button:has-text("确认并投稿")',
+    'button:has-text("确认投稿")',
+    'button:has-text("立即发布")',
+    'button:has-text("发布稿件")',
+    'button:has-text("投稿")',
+    '.submit-add button',
+    '.submit-add',
+    '[class*="submit"] button',
+    'button[class*="submit"]'
+  ]
+
+  for (const selector of selectors) {
+    const locator = page.locator(selector)
+    const count = await locator.count()
+    for (let i = 0; i < count; i++) {
+      const candidate = locator.nth(i)
+      const visible = await candidate.isVisible({ timeout: 1000 }).catch(() => false)
+      if (!visible) continue
+
+      await candidate.scrollIntoViewIfNeeded().catch(() => {})
+      const disabled = await candidate.isDisabled().catch(() => false)
+      if (!disabled) return candidate
+    }
+  }
+
+  return null
+}
+
+async function getPublishValidationHints(page: Page): Promise<string[]> {
+  const candidates = await page
+    .locator(
+      [
+        ':text("请选择分区")',
+        ':text("请选择分类")',
+        ':text("请选择类型")',
+        ':text("请选择标签")',
+        ':text("请输入标题")',
+        ':text("标题不能为空")',
+        ':text("请填写简介")',
+        ':text("请勾选")',
+        ':text("不能为空")',
+        ':text("未通过校验")'
+      ].join(', ')
+    )
+    .evaluateAll(nodes =>
+      Array.from(new Set(nodes.map(node => node.textContent?.trim()).filter(Boolean) as string[]))
+    )
+    .catch(() => [])
+
+  return candidates.slice(0, 6)
+}
 
 export const bilibili: PlatformAdapter = {
   name: 'bilibili',
@@ -95,18 +182,88 @@ export const bilibili: PlatformAdapter = {
       // 8. 点击投稿
       onProgress('publishing', '正在发布...', 90)
       await randomDelay(1000, 2000)
-      const submitBtn = page.locator(
-        'button:has-text("投稿"), .submit-add, [class*="submit"]'
-      ).first()
-      await humanClick(page, submitBtn)
+      await acceptBilibiliDeclarations(page)
+
+      const submitBtn = await getClickablePublishButton(page)
+      if (!submitBtn) {
+        const hints = await getPublishValidationHints(page)
+        throw new Error(
+          hints.length > 0
+            ? `未找到可点击的发布按钮，页面提示：${hints.join('；')}`
+            : '未找到可点击的发布按钮，可能还有必填项未完成'
+        )
+      }
+
+      await submitBtn.scrollIntoViewIfNeeded().catch(() => {})
+      await humanClick(page, submitBtn).catch(async () => {
+        await submitBtn.click({ force: true })
+      })
+      await randomDelay(800, 1500)
+
+      // 有些账号会先出现确认弹窗
+      const confirmButtons = [
+        page.locator('button:has-text("确认投稿")').first(),
+        page.locator('button:has-text("确认发布")').first(),
+        page.locator('.bili-dialog button:has-text("确定")').first(),
+        page.locator('[role="dialog"] button:has-text("确定")').first(),
+        page.locator('button:has-text("继续发布")').first()
+      ]
+      for (const confirmBtn of confirmButtons) {
+        if (await confirmBtn.isVisible({ timeout: 2500 }).catch(() => false)) {
+          await randomDelay(500, 1000)
+          await humanClick(page, confirmBtn).catch(async () => {
+            await confirmBtn.click({ force: true })
+          })
+          break
+        }
+      }
+
+      const publishStillVisible = await submitBtn.isVisible({ timeout: 3000 }).catch(() => false)
+      const publishStillEnabled = publishStillVisible
+        ? !(await submitBtn.isDisabled().catch(() => false))
+        : false
+      if (publishStillVisible && publishStillEnabled) {
+        await submitBtn.click({ force: true }).catch(() => {})
+        await randomDelay(800, 1500)
+      }
+
+      const immediateHints = await getPublishValidationHints(page)
+      if (immediateHints.length > 0) {
+        throw new Error(`B站页面仍有未完成校验：${immediateHints.join('；')}`)
+      }
 
       // 9. 等待发布成功
-      await page.waitForURL('**/success**', { timeout: 30000 }).catch(() => {
-        // 也可能不跳转，检查成功提示
-        return page.waitForSelector(':text("投稿成功"), :text("稿件投递成功")', {
-          timeout: 15000
-        })
-      })
+      await Promise.any([
+        page.waitForURL(
+          url =>
+            /\/success/i.test(url.href)
+            || /upload-manager/i.test(url.href)
+            || /platform\/home/i.test(url.href),
+          { timeout: 45000 }
+        ),
+        page.waitForSelector(
+          [
+            ':text("投稿成功")',
+            ':text("稿件投递成功")',
+            ':text("稿件已提交")',
+            ':text("投稿完成")',
+            ':text("发布成功")',
+            ':text("审核中")'
+          ].join(', '),
+          { timeout: 45000 }
+        ),
+        page.waitForSelector(
+          [
+            'a:has-text("查看稿件")',
+            'a:has-text("稿件管理")',
+            'button:has-text("继续投稿")',
+            'button:has-text("再投一个")',
+            ':text("内容管理")',
+            ':text("稿件管理")'
+          ].join(', '),
+          { timeout: 45000 }
+        )
+      ])
 
       onProgress('success', '发布成功', 100)
       return {
