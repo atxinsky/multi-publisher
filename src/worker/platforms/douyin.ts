@@ -1,6 +1,107 @@
 import type { PlatformAdapter, PublishOptions, PublishResult, ProgressCallback } from './types'
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import { randomDelay, humanClick, withTimeout } from '../humanize'
+
+async function acceptDouyinDeclarations(page: Page): Promise<void> {
+  const selectors = [
+    'label:has-text("我已阅读")',
+    'label:has-text("我已知悉")',
+    'label:has-text("我同意")',
+    'label:has-text("声明")',
+    'label:has-text("原创")',
+    'label:has-text("授权")',
+    '[class*="checkbox"]:has-text("我已阅读")',
+    '[class*="checkbox"]:has-text("声明")'
+  ]
+
+  for (const selector of selectors) {
+    const locator = page.locator(selector).first()
+    if (await locator.isVisible({ timeout: 1000 }).catch(() => false)) {
+      await locator.click().catch(() => {})
+      await randomDelay(200, 400)
+    }
+  }
+}
+
+async function getClickablePublishButton(page: Page): Promise<Locator | null> {
+  const exactPublishCandidates = [
+    page.locator(
+      'xpath=/html/body/div[1]/div[1]/div/div[3]/div/div/div/div[2]/div/div/div/div/div[1]/div/div[5]/div/div/div/div/div/span/button'
+    ),
+    page.locator('button').filter({ hasText: /^发布$/ }),
+    page.locator('[role="button"]').filter({ hasText: /^发布$/ })
+  ]
+
+  for (const locator of exactPublishCandidates) {
+    const count = await locator.count()
+    for (let i = 0; i < count; i++) {
+      const candidate = locator.nth(i)
+      const visible = await candidate.isVisible({ timeout: 1000 }).catch(() => false)
+      if (!visible) continue
+
+      const text = (await candidate.textContent().catch(() => ''))?.trim() ?? ''
+      if (text !== '发布') continue
+
+      await candidate.scrollIntoViewIfNeeded().catch(() => {})
+      const disabled = await candidate.isDisabled().catch(() => false)
+      if (!disabled) return candidate
+    }
+  }
+
+  const selectors = [
+    'button:has-text("立即发布")',
+    'button:has-text("确认发布")',
+    'button:has-text("发布视频")',
+    'button:has-text("发布")',
+    '[class*="publish-btn"]',
+    'button[class*="submit"]',
+    '[class*="submit"] button'
+  ]
+
+  for (const selector of selectors) {
+    const locator = page.locator(selector)
+    const count = await locator.count()
+    for (let i = 0; i < count; i++) {
+      const candidate = locator.nth(i)
+      const visible = await candidate.isVisible({ timeout: 1000 }).catch(() => false)
+      if (!visible) continue
+
+      const text = (await candidate.textContent().catch(() => ''))?.trim() ?? ''
+      if (text.includes('高清发布')) continue
+
+      await candidate.scrollIntoViewIfNeeded().catch(() => {})
+      const disabled = await candidate.isDisabled().catch(() => false)
+      if (!disabled) return candidate
+    }
+  }
+
+  return null
+}
+
+async function getDouyinValidationHints(page: Page): Promise<string[]> {
+  const candidates = await page
+    .locator(
+      [
+        ':text("请选择封面")',
+        ':text("请选择话题")',
+        ':text("请选择分类")',
+        ':text("请选择位置")',
+        ':text("请输入标题")',
+        ':text("标题不能为空")',
+        ':text("请添加描述")',
+        ':text("请勾选")',
+        ':text("不能为空")',
+        ':text("未通过校验")',
+        ':text("请完成")'
+      ].join(', ')
+    )
+    .evaluateAll(nodes =>
+      Array.from(new Set(nodes.map(node => node.textContent?.trim()).filter(Boolean) as string[]))
+    )
+    .catch(() => [])
+
+  return candidates.slice(0, 6)
+}
 
 export const douyin: PlatformAdapter = {
   name: 'douyin',
@@ -165,10 +266,54 @@ export const douyin: PlatformAdapter = {
       // 9. 点击发布
       onProgress('publishing', '正在发布...', 90)
       await randomDelay(1000, 2000)
-      const publishBtn = page.locator(
-        'button:has-text("发布"), [class*="publish-btn"], button[class*="submit"]'
-      ).first()
-      await humanClick(page, publishBtn)
+      await acceptDouyinDeclarations(page)
+
+      const publishBtn = await getClickablePublishButton(page)
+      if (!publishBtn) {
+        const hints = await getDouyinValidationHints(page)
+        throw new Error(
+          hints.length > 0
+            ? `未找到可点击的抖音发布按钮，页面提示：${hints.join('；')}`
+            : '未找到可点击的抖音发布按钮，可能还有必填项未完成'
+        )
+      }
+
+      await publishBtn.scrollIntoViewIfNeeded().catch(() => {})
+      await humanClick(page, publishBtn).catch(async () => {
+        await publishBtn.click({ force: true })
+      })
+      await randomDelay(800, 1500)
+
+      const confirmButtons = [
+        page.locator('button:has-text("确认发布")').first(),
+        page.locator('button:has-text("继续发布")').first(),
+        page.locator('button:has-text("确认")').first(),
+        page.locator('[role="dialog"] button:has-text("确定")').first()
+      ]
+
+      for (const confirmBtn of confirmButtons) {
+        if (await confirmBtn.isVisible({ timeout: 2500 }).catch(() => false)) {
+          await humanClick(page, confirmBtn).catch(async () => {
+            await confirmBtn.click({ force: true })
+          })
+          await randomDelay(800, 1500)
+          break
+        }
+      }
+
+      const publishStillVisible = await publishBtn.isVisible({ timeout: 3000 }).catch(() => false)
+      const publishStillEnabled = publishStillVisible
+        ? !(await publishBtn.isDisabled().catch(() => false))
+        : false
+      if (publishStillVisible && publishStillEnabled) {
+        await publishBtn.click({ force: true }).catch(() => {})
+        await randomDelay(800, 1500)
+      }
+
+      const immediateHints = await getDouyinValidationHints(page)
+      if (immediateHints.length > 0) {
+        throw new Error(`抖音页面仍有未完成校验：${immediateHints.join('；')}`)
+      }
 
       // 10. 等待发布成功（跳转到内容管理页）
       await withTimeout(

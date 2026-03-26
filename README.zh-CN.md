@@ -9,7 +9,7 @@
 ![Electron](https://img.shields.io/badge/Electron-33-blue)
 ![React](https://img.shields.io/badge/React-19-61dafb)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![Platform](https://img.shields.io/badge/Platform-Windows-0078d4)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-0078d4)
 
 ## 为什么做这个
 
@@ -63,6 +63,7 @@ Multi-Publisher 完全本地运行、开源免费，用真实 Chrome 浏览器�
 - **Node.js** >= 18
 - **pnpm** >= 8
 - **Google Chrome** 浏览器
+- 如果 macOS 上 Chrome 不在默认安装位置，可以设置 `MULTI_PUBLISHER_CHROME_PATH` 或 `CHROME_PATH`
 
 ### 安装运行
 
@@ -73,14 +74,37 @@ pnpm install
 pnpm run dev
 ```
 
-### 打包 EXE 安装包
+如果你所在网络环境里 Electron 二进制下载不稳定，可以这样重试：
 
 ```bash
-pnpm run dist
+ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ pnpm install
+```
+
+### 打包安装包
+
+#### Windows（.exe）
+
+```bash
+pnpm run dist:win
 # 产出: release/多平台发布工具 Setup x.x.x.exe
 ```
 
-安装后桌面自动创建快捷方式，双击即用。
+#### macOS（.zip）
+
+```bash
+pnpm run dist:mac
+# 产出: release/*-mac.zip
+```
+
+如果你要指定芯片架构，可以直接用：
+
+```bash
+pnpm run dist:mac:arm64
+pnpm run dist:mac:x64
+```
+
+如果是本地未签名构建，macOS 首次打开时可能会弹出安全提示。这时可以右键应用，选择“打开”。
+如果你确实需要 DMG，可以在能正常拉取 `dmg-builder` 资源的网络环境里执行 `pnpm run dist:mac:dmg`。
 
 ## 使用流程
 
@@ -158,7 +182,7 @@ src/
 - [ ] 批量发布（从文件夹读取）
 - [ ] 按平台自定义标题/标签
 - [ ] 发布模板
-- [ ] macOS 和 Linux 支持
+- [ ] Linux 支持
 
 ## 常见问题
 
@@ -176,7 +200,7 @@ src/
 
 **Q: 支持 Mac 吗？**
 
-目前仅支持 Windows。Mac 和 Linux 支持在计划中。
+现在支持 Windows 和 macOS。Linux 仍在计划中。
 
 ## 参与贡献
 

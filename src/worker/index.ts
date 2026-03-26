@@ -93,13 +93,50 @@ async function handlePublish(msg: Extract<WorkerCommand, { type: 'publish' }>): 
 }
 
 async function handleLogin(msg: Extract<WorkerCommand, { type: 'login' }>): Promise<void> {
+  let context
+  let loginClosedSent = false
+
   try {
-    const context = await launchBrowser({ profileDir: msg.profileDir })
+    context = await launchBrowser({ profileDir: msg.profileDir })
     const page = context.pages()[0] || (await context.newPage())
+
+    const emitLoginClosed = async (): Promise<void> => {
+      if (loginClosedSent) return
+      loginClosedSent = true
+
+      try {
+        await closeBrowser(context)
+      } catch {
+        // 静默处理关闭错误
+      }
+
+      send({ type: 'loginClosed', platform: msg.platform, profileDir: msg.profileDir })
+    }
+
+    const handlePageClosed = (): void => {
+      setTimeout(() => {
+        if (loginClosedSent) return
+        if (context.pages().length === 0) {
+          void emitLoginClosed()
+        }
+      }, 300)
+    }
+
+    for (const existingPage of context.pages()) {
+      existingPage.on('close', handlePageClosed)
+    }
+
+    context.on('page', newPage => {
+      newPage.on('close', handlePageClosed)
+    })
+
     await page.goto(msg.loginUrl, { waitUntil: 'domcontentloaded' })
 
-    // 用户手动登录，关闭浏览器时通知
+    // 用户手动登录。macOS 上关闭最后一个窗口不一定会退出 Chrome，
+    // 因此同时监听 context close 和 page close。
     context.on('close', () => {
+      if (loginClosedSent) return
+      loginClosedSent = true
       send({ type: 'loginClosed', platform: msg.platform, profileDir: msg.profileDir })
     })
   } catch (err) {

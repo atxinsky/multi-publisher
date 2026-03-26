@@ -2,15 +2,23 @@
   "name": "multi-publisher",
   "version": "0.1.0",
   "description": "多平台内容发布工具",
+  "packageManager": "pnpm@10.33.0",
   "main": "./out/main/index.js",
   "author": "atxin",
   "scripts": {
-    "build:worker": "pnpm exec esbuild src/worker/index.ts --bundle --platform=node --outfile=out/worker/index.js --format=cjs --external:patchright --external:playwright-core",
+    "build:worker": "esbuild src/worker/index.ts --bundle --platform=node --outfile=out/worker/index.js --format=cjs --external:patchright --external:playwright-core",
     "dev": "npm run build:worker && electron-vite dev",
     "build": "npm run build:worker && electron-vite build",
     "preview": "electron-vite preview",
     "pack": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder"
+    "dist": "npm run build && electron-builder",
+    "pack:win": "npm run build && electron-builder --win --dir",
+    "dist:win": "npm run build && electron-builder --win nsis",
+    "pack:mac": "npm run build && electron-builder --mac --dir",
+    "dist:mac": "npm run build && electron-builder --mac zip",
+    "dist:mac:arm64": "npm run build && electron-builder --mac zip --arm64",
+    "dist:mac:x64": "npm run build && electron-builder --mac zip --x64",
+    "dist:mac:dmg": "npm run build && electron-builder --mac dmg"
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",
@@ -33,6 +41,7 @@
     "electron-builder": "^26.8.1",
     "electron-vite": "3.0.0",
     "esbuild": "^0.27.3",
+    "pnpm": "^10.33.0",
     "postcss": "^8.5.6",
     "tailwindcss": "^4.2.1",
     "typescript": "5.7.3",
@@ -61,6 +70,13 @@
         }
       ],
       "icon": null
+    },
+    "mac": {
+      "target": [
+        "zip"
+      ],
+      "icon": null,
+      "category": "public.app-category.video"
     },
     "nsis": {
       "oneClick": false,
