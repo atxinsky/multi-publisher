@@ -1,3 +1,5 @@
+
+
 [中文](./README.zh-CN.md) | English
 
 # Multi-Publisher
@@ -59,7 +61,7 @@ Multi-Publisher solves this by automating the browser-based upload process using
 
 ### Prerequisites
 
-- **Node.js** >= 18
+- **Node.js** >= 20
 - **pnpm** >= 8
 - **Google Chrome** installed on your system
 
